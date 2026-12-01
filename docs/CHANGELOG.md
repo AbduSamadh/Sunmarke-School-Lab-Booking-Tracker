@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0 (1 Dec 2026)
+
+Hosted demo on Netlify (abd asked for it, as a public link).
+
+- `netlify.toml` builds the web app with Netlify's Next.js runtime. Live at https://sunmarke-lab-booking.netlify.app.
+- On Netlify the database runs in memory in each server instance and a compressed copy is kept in Netlify Blobs (`packages/db/src/snapshot.ts`). Every write saves a new copy; other instances pick it up within 2 seconds. Two writes on two instances in the same instant can lose one, which is fine for a demo; real hosting still needs managed Postgres (D9).
+- `SESSION_SECRET` is set in Netlify's environment variables so sign-ins work across instances.
+- Sign-in is still the placeholder with demo accounts, so anyone with the link can sign in as any demo user. Nothing real is connected: Teams messages stay on the Messages page.
+
 ## 2.1.0 (25 Nov 2026)
 
 abd's changes of 25 Nov.
