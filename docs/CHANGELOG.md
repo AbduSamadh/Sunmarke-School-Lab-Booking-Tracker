@@ -5,7 +5,7 @@
 Hosted demo on Netlify (abd asked for it, as a public link).
 
 - `netlify.toml` builds the web app with Netlify's Next.js runtime, loaded explicitly (`@netlify/plugin-nextjs`) because the app sits in apps/web and Netlify does not detect it there. Live at https://sunmarke-lab-booking.netlify.app.
-- On Netlify the database runs in memory in each server instance and a compressed copy is kept in Netlify Blobs (`packages/db/src/snapshot.ts`). Every write saves a new copy; other instances pick it up within 2 seconds. Two writes on two instances in the same instant can lose one, which is fine for a demo; real hosting still needs managed Postgres (D9).
+- On Netlify the database runs in memory in each server instance and a compressed copy is kept in Netlify Blobs (`packages/db/src/snapshot.ts`). Every write saves a new copy; other instances check for a newer copy on each page (at most every 300 ms). Two writes on two instances in the same instant can lose one, which is fine for a demo; real hosting still needs managed Postgres (D9).
 - `SESSION_SECRET` is set in Netlify's environment variables so sign-ins work across instances.
 - Sign-in is still the placeholder with demo accounts, so anyone with the link can sign in as any demo user. Nothing real is connected: Teams messages stay on the Messages page.
 

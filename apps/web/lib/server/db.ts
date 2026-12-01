@@ -21,7 +21,8 @@ export function getDb(): Promise<Db> {
 async function init(): Promise<Db> {
   if (process.env.DB_STORE === "netlify-blobs") {
     const [{ openSnapshotDb }, { netlifyBlobsSnapshotStore }] = await Promise.all([import("@sunmarke/db/snapshot"), import("./netlify-store")]);
-    return openSnapshotDb(netlifyBlobsSnapshotStore(), { seed });
+    // Check for a newer copy at most every 300 ms: about once per page, so a page right after a booking shows it.
+    return openSnapshotDb(netlifyBlobsSnapshotStore(), { seed, checkEveryMs: 300 });
   }
   const dir = process.env.DATA_DIR === "memory" ? undefined : (process.env.DATA_DIR ?? path.join(process.cwd(), ".data", "pglite"));
   const db = await openDb(dir);
