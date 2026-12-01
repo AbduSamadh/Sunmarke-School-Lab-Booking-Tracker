@@ -27,14 +27,53 @@ Version 0.1 was built from `docs/PLAN.md` before decisions D1 to D10 were signed
 - **No Turborepo yet.** pnpm workspaces alone are enough for one app.
 - **Jobs run in-process from a Postgres table** (retries with backoff, alert after 3 failures). A host cron calls `POST /api/v1/cron` with `CRON_SECRET`; Inngest can replace this later.
 
-## Included early from Release 1.1
+## Release 1.1 (built 25 Nov 2026)
 
-- Waitlist: join from any booked or blocked slot; the first teacher waiting is emailed when the slot frees. The 2 h acceptance hold is recorded but not yet enforced.
+Everything in Release 1.1 that does not need Fortes IT is built. Assumptions made, all changeable in Admin › Rules:
 
-## Not built yet
+- **Waitlist hold:** when a slot frees, the first teacher waiting gets it held for 2 hours, and only if they could actually book it (window, quota). Unclaimed offers pass to the next teacher.
+- **Fair-use quota:** off by default (0). When on, it counts blocks per teacher and per department per Monday-to-Sunday week. Admin can always book past it.
+- **Recurring bookings:** every 1 to 4 weeks, up to 120 days ahead (longer than the normal 4-week window, which is the point of a series). The teacher sees every date first; dates that are not free are skipped, not forced. Each date is a normal booking with its own email, and the whole series can be cancelled at once.
+- **Leave and cover:** an in-charge (or admin) marks leave by day or block. Affected bookings move to the other in-charge when free; otherwise the teacher gets a "no cover" email, admin gets an alert, and the booking stays until admin decides. Removing leave does not move bookings back.
+- **Admin reassign:** pick a person or "whoever is free". The teacher and both in-charges are emailed and calendars updated.
+- **QR check-in and no-shows:** one printable QR code per lab door. Check-in opens 15 min before the start. A lab session with no check-in 10 min after the start becomes a no-show; carts are delivered, so they are never marked.
+- **Feedback and equipment log:** teachers rate a session 1 to 5 after it starts (one email asks, once) and can report an equipment problem. In-charges can take a lab out of use while an issue is open; marking it fixed reopens the lab. High-severity issues email admin.
+- **Reports:** ratings and equipment issues per lab, and a print view (the browser's "Save as PDF" makes the PDF). A weekly summary email goes to admin and leadership on Sunday evening.
+- **Lesson links:** admin adds links per lab (safety rules, guides); they show in the booking sheet and the confirmation email.
+- **Offline:** the PWA caches only the app shell and shows an offline page. Pages and bookings are never cached, because lab devices are shared and availability must be live.
 
-- Real SSO (Auth.js with Google or Entra), real calendar and email adapters (waiting on D3 and IT access).
-- Admin reassigning a booking to another in-charge, and booking on behalf of a teacher in the UI (the server supports `onBehalfOf`).
-- Offline service worker for the PWA (the manifest is in place, so it can be added to a home screen).
-- Release 1.1 items other than the waitlist: recurring bookings, quotas, QR check-in, feedback, equipment log, leave and cover, PDF reports.
-- Error monitoring (Sentry), backups, k6 load test.
+## Release 1.2: look, motion and assistant (built 25 Nov 2026)
+
+- **Motion:** on abd's request the UI has subtle motion (hover lift, pointer glow, click ripple, entrances). It is purely decorative and switched off under "reduce motion".
+- **Brand (D10, part answered):** abd supplied the Sunmarke School and Fortes Education logos on 25 Nov 2026. Colours now come from the Sunmarke logo; abd chose the fonts: Tektur (primary, headings and text) and Nova Square (accent: labels, tags, navigation). Dark-theme logo copies recolour the navy and black text to light.
+- **Theme:** stored in a `slb_theme` cookie so the page renders in the right theme with no flash.
+- **Assistant:** built in by default. It understands plain requests with a parser, checks everything with packages/rules, and only ever prepares cards; the person presses the button and the normal API does the write. Teachers cannot choose the in-charge (R-rules assign primary then backup), so the assistant explains who it will be; admins can reassign.
+- **Claude AI mode (open, waiting on abd):** set `ASSISTANT_PROVIDER=claude` and `ANTHROPIC_API_KEY` (optional `ASSISTANT_MODEL`) to let Claude understand requests. Claude can only call the same read-only functions; changes still need the person's press. Sent to Anthropic: the person's messages, first name and role, lab and in-charge names, free slots and their own bookings. Falls back to the built-in assistant on any error. Needs a school-approved API key and a data-protection check before switching on.
+
+## Release 2: phone app, campuses, curriculum (built 25 Nov 2026)
+
+- **Arabic interface: dropped** at abd's request (25 Nov). The layout does not depend on text direction, so it can be added later.
+- **Campuses:** labs, staff, timetables and blackout dates belong to a campus. The booking rules (lead time, cut-off, quotas) are shared by every campus for now; per-campus rules would be a settings change, not a rules change. Teachers can only book their home campus. Group admins (`all_campuses`, currently abd and Dr. Neil) switch campus; a new campus starts with a copy of the standard timetable.
+- **Curriculum levels are samples** (12 levels, CT, PR, AI and DM strands for Y7 to Y9) until the school's KS3 progressive plan is imported in Admin › Curriculum.
+- **Push notifications are off** until the school approves a provider. With `PUSH_PROVIDER=expo` they go through Expo's push service (exp.host), which sees the device token, the title and a one-line message. Until then they are only logged.
+- **Phone app is not published.** App Store and Play Store publishing needs school-owned developer accounts and real sign-in (SSO) first; the email-only pilot sign-in must not ship in a store build.
+- **Phone sign-in:** the app gets a signed 30-day token (`Authorization: Bearer`), kept in the Keychain / Keystore. Website session cookies now expire after 14 days.
+- **Labs Hub:** one link per campus (Admin › Labs and carts), plus the per-lab lesson links from Release 1.1. The real Labs Hub URL still needs entering.
+- **Load:** on the embedded database, 60 simultaneous users gave p95 about 0.6 s with no errors, and 30 simultaneous requests for one slot gave exactly one booking. The occasional slow request (p99 about 4 s) comes from the single-process embedded database and should go once the app runs on hosted Postgres.
+
+## Release 2.1: abd's changes (25 Nov 2026)
+
+- **AI Carts rule changed (D4, D5):** at most 3 carts per booking, and each cart needs its own free in-charge, so 3 carts take Ram, Abdul and Nael and nothing else is bookable in that period. Each in-charge gets their own slot row, so the database index still stops anyone being in two places.
+- **Nael** works Quantum and the AI Carts with Ram (order Ram, Nael, Abdul) and steps in for DollarX, XReal and Strike when Abdul and Ram are both busy (Abdul, Ram, Nael). Read from abd's note "primarily for Quantum and AI Carts like Ram"; a strict order is kept (not load-balancing between Ram and Nael) so who comes is predictable.
+- **Leadership sign-ins:** Dr. Sreejit (SLT), the Principal and the Board of Directors each have a viewer (reports) sign-in across campuses. The Principal and BOD names and emails are placeholders until the staff list arrives; the weekly report goes to all of them.
+- **Hybrid labs:** DollarX, XReal and Strike host regular ICT lessons. A new weekly "timetabled lessons" list per lab makes those periods unbookable (rules engine, R1). The ICT timetable in place is dummy data (about 2 to 3 periods a day per lab) until the real one is entered in Admin.
+- **KS3 alignment:** the 12 sample curriculum levels were rewritten as statements from the KS3 Computing programme of study (algorithms, programming, systems and data, creative projects, online safety). The earlier AI and digital-making samples were dropped because they are not in that programme. Subjects now follow the KS3 curriculum plus the UAE's Arabic, Islamic Studies and Moral, Social and Cultural Studies: Science is one subject (no separate Physics, Chemistry, Biology), Art becomes Art & Design, French becomes Languages, Citizenship is added, and Business is removed.
+- **"Remove double booking"** was read as removing the double-lesson (two-period) option. Booking one slot twice was never possible.
+- **Teams instead of email:** sent through a Power Automate "When a Teams webhook request is received" workflow that someone with Teams access sets up; the app posts the recipient, subject and an Adaptive Card. No Microsoft app registration needed. Until `TEAMS_WORKFLOW_URL` is set, nothing leaves the app.
+
+## Waiting on Fortes IT
+
+- Real sign-in (Google Workspace and Microsoft 365 SSO), replacing the placeholder email sign-in. **Do not deploy publicly before this.**
+- Google and Microsoft calendar adapters (read busy times, write events) and a sending account for email. The simulated calendar and outbox stand in until then.
+- Hosting in the UAE (D9), backups, error monitoring and a scheduler calling `/api/v1/cron`.
+- The Teams Workflows link for notifications (docs/TEAMS.md), from someone with Teams admin or Workflows access.

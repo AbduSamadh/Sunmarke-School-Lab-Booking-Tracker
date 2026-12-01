@@ -9,5 +9,8 @@
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "db:reset": "pnpm --filter web db:reset"
+  },
+  "devDependencies": {
+    "@netlify/plugin-nextjs": "5.16.10"
   }
 }

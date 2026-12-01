@@ -35,6 +35,13 @@ interface Booked {
   classroom: string | null;
 }
 
+interface SeriesLine {
+  date: string;
+  ok: boolean;
+  reason: string;
+  inchargeName?: string;
+}
+
 type Step =
   | { s: "form" }
   | { s: "sending" }
@@ -42,6 +49,7 @@ type Step =
   | { s: "blocked"; reason: string; suggestion?: string; canWaitlist: boolean; alternatives: Alt[]; justTaken: boolean }
   | { s: "info"; loading: boolean; reason: string; suggestion?: string; canWaitlist: boolean; alternatives: Alt[] }
   | { s: "waitlisted"; position: number }
+  | { s: "series"; lines: SeriesLine[]; created: boolean }
   | { s: "undone" };
 
 export function BookingSheet(props: {
@@ -52,6 +60,9 @@ export function BookingSheet(props: {
   grid: GridData;
   onClose: (changed: boolean) => void;
   onPick: (s: Selection) => void;
+  people: { id: string; name: string; department: string }[];
+  selfId: string;
+  maxLeadDays: number;
 }) {
   const { sel, lookups, defaults } = props;
   const { resource, day, block, cell } = sel;
@@ -64,23 +75,28 @@ export function BookingSheet(props: {
   const firstField = useRef<HTMLSelectElement | null>(null);
   const closeBtn = useRef<HTMLButtonElement | null>(null);
 
-  const bookable = day.blocks.filter((b) => b.bookable);
-  const idx = bookable.findIndex((b) => b.id === block.id);
-  const nextBlock = idx >= 0 ? bookable[idx + 1] : undefined;
-  const nextFree = nextBlock && day.cells[resource.id][nextBlock.id]?.kind === "free" ? nextBlock : undefined;
 
   const [f, setF] = useState({
     subject: defaults.subject,
     yearGroup: defaults.yearGroup,
     section: defaults.section,
     studentCount: String(defaults.studentCount || ""),
-    cartCount: String(Math.min(defaults.cartCount || 4, free && cell.kind === "free" ? cell.unitsLeft : 10)),
+    cartCount: String(Math.max(1, Math.min(defaults.cartCount || 1, free && cell.kind === "free" ? cell.unitsLeft : 3))),
     classroom: defaults.classroom,
     objective: "",
     lessonPlanUrl: "",
     specialRequirements: "",
-    double: false,
+    otherSubject: "",
+    onBehalfOf: "",
+    repeat: false,
+    everyWeeks: "1",
+    endDate: addDaysIso(day.date, 7 * 9),
+    curriculumIds: [] as string[],
   });
+  const isAdmin = props.role === "admin";
+  // Release 2: levels for the chosen year group (levels with no year apply to every year).
+  const levels = (lookups.curriculum ?? []).filter((l) => !l.yearGroup || l.yearGroup === f.yearGroup);
+  const picked = f.curriculumIds.filter((id) => levels.some((l) => l.id === id));
 
   useEffect(() => {
     setStep(cell.kind === "free" ? { s: "form" } : { s: "info", loading: true, reason: cellReason(cell), canWaitlist: false, alternatives: [] });
@@ -121,15 +137,56 @@ export function BookingSheet(props: {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value }));
 
+  function seriesBody(preview: boolean) {
+    return {
+      resourceId: resource.id,
+      startDate: day.date,
+      endDate: f.endDate,
+      everyWeeks: Number(f.everyWeeks),
+      blockCodes: [block.code],
+      subject: f.subject === "Other" ? f.otherSubject.trim() : f.subject,
+      yearGroup: f.yearGroup,
+      section: f.section,
+      studentCount: Number(f.studentCount),
+      objective: f.objective,
+      specialRequirements: f.specialRequirements,
+      ...(picked.length ? { curriculumIds: picked } : {}),
+      ...(isCart ? { cartCount: Number(f.cartCount), classroom: f.classroom } : {}),
+      ...(isAdmin && f.onBehalfOf ? { onBehalfOf: f.onBehalfOf } : {}),
+      preview,
+    };
+  }
+
+  async function series(preview: boolean) {
+    setError(null);
+    setStep({ s: "sending" });
+    try {
+      const r = await fetch("/api/v1/series", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(seriesBody(preview)) });
+      const j = await r.json();
+      if (!r.ok) {
+        setError(j.error?.message ?? "Could not plan the series.");
+        setStep({ s: "form" });
+        return;
+      }
+      if (!preview) setChanged(true);
+      setStep({ s: "series", lines: j.lines, created: !preview });
+      setTimeout(() => closeBtn.current?.focus(), 30);
+    } catch {
+      setError("No connection. Check your network and try again.");
+      setStep({ s: "form" });
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (f.repeat) return series(true);
     setError(null);
     setStep({ s: "sending" });
     const body: Record<string, unknown> = {
       resourceId: resource.id,
       date: day.date,
-      blockIds: f.double && nextFree ? [block.id, nextFree.id] : [block.id],
-      subject: f.subject,
+      blockIds: [block.id],
+      subject: f.subject === "Other" ? f.otherSubject.trim() : f.subject,
       yearGroup: f.yearGroup,
       section: f.section,
       studentCount: Number(f.studentCount),
@@ -137,11 +194,13 @@ export function BookingSheet(props: {
       specialRequirements: f.specialRequirements,
       lessonPlanUrl: f.lessonPlanUrl,
     };
+    if (picked.length) body.curriculumIds = picked;
     if (isCart) {
       body.cartCount = Number(f.cartCount);
       body.classroom = f.classroom;
     }
     if (cell.kind === "free" && cell.override) body.overrideWindow = true;
+    if (isAdmin && f.onBehalfOf) body.onBehalfOf = f.onBehalfOf;
     try {
       const r = await fetch("/api/v1/bookings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
@@ -200,7 +259,7 @@ export function BookingSheet(props: {
         <div className="sheet-head">
           <div>
             <h2 id="sheet-title" style={{ marginBottom: 2 }}>
-              {step.s === "done" ? "Booked" : step.s === "info" || step.s === "blocked" ? "Not available" : `Book ${title}`}
+              {step.s === "done" ? "Booked" : step.s === "series" ? (step.created ? "Series booked" : "Check the series") : step.s === "info" || step.s === "blocked" ? "Not available" : `Book ${title}`}
             </h2>
             <div className="small muted">
               {fmtDateLong(day.date)} · {block.code} <span className="time">{block.start}–{block.end}</span>
@@ -223,6 +282,19 @@ export function BookingSheet(props: {
                     {coming}
                     {cell.kind === "free" && cell.crossCover ? " (covering for the usual in-charge)" : ""}
                   </dd>
+                  {resource.links.length > 0 && (
+                    <>
+                      <dt>Lesson resources</dt>
+                      <dd>
+                        {resource.links.map((l, i) => (
+                          <span key={l.url}>
+                            {i > 0 ? " · " : ""}
+                            <a href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>
+                          </span>
+                        ))}
+                      </dd>
+                    </>
+                  )}
                   {isCart && cell.kind === "free" && (
                     <>
                       <dt>Carts free</dt>
@@ -235,6 +307,18 @@ export function BookingSheet(props: {
                 <div className="notice notice-warn">Outside the normal booking window. You are booking as lab admin; this is logged.</div>
               )}
               {error && <div className="notice notice-bad" role="alert">{error}</div>}
+
+              {isAdmin && props.people.length > 0 && (
+                <div className="field">
+                  <label htmlFor="f-for">Booking for</label>
+                  <select id="f-for" value={f.onBehalfOf} onChange={set("onBehalfOf")}>
+                    <option value="">Myself</option>
+                    {props.people.filter((p) => p.id !== props.selfId).map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}{p.department ? ` (${p.department})` : ""}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="row3">
                 <div className="field">
@@ -259,6 +343,12 @@ export function BookingSheet(props: {
                   </select>
                 </div>
               </div>
+              {f.subject === "Other" && (
+                <div className="field">
+                  <label htmlFor="f-other">Which subject?</label>
+                  <input id="f-other" type="text" required maxLength={80} placeholder="e.g. Robotics club" value={f.otherSubject} onChange={set("otherSubject")} />
+                </div>
+              )}
               <div className={isCart ? "row3" : "row2"}>
                 <div className="field">
                   <label htmlFor="f-students">Students</label>
@@ -268,7 +358,8 @@ export function BookingSheet(props: {
                   <>
                     <div className="field">
                       <label htmlFor="f-carts">Carts</label>
-                      <input id="f-carts" type="number" inputMode="numeric" min={1} max={cell.kind === "free" ? cell.unitsLeft : 10} required value={f.cartCount} onChange={set("cartCount")} />
+                      <input id="f-carts" type="number" inputMode="numeric" min={1} max={cell.kind === "free" ? cell.unitsLeft : 3} required value={f.cartCount} aria-describedby="f-carts-hint" onChange={set("cartCount")} />
+                      <div className="hint" id="f-carts-hint">Up to 3. Each cart comes with its own lab in-charge.</div>
                     </div>
                     <div className="field">
                       <label htmlFor="f-room">Classroom</label>
@@ -277,18 +368,54 @@ export function BookingSheet(props: {
                   </>
                 )}
               </div>
-              {nextFree && (
-                <div className="field">
-                  <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 400, minHeight: 44 }}>
-                    <input type="checkbox" checked={f.double} onChange={set("double")} style={{ width: 20, height: 20 }} />
-                    Double lesson: also book {nextFree.code} ({nextFree.start}–{nextFree.end})
-                  </label>
+              <div className="field">
+                <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 400, minHeight: 44 }}>
+                  <input type="checkbox" checked={f.repeat} onChange={set("repeat")} style={{ width: 20, height: 20 }} />
+                  Repeat this lesson
+                </label>
+              </div>
+              {f.repeat && (
+                <div className="row2">
+                  <div className="field">
+                    <label htmlFor="f-every">How often</label>
+                    <select id="f-every" value={f.everyWeeks} onChange={set("everyWeeks")}>
+                      <option value="1">Every week</option>
+                      <option value="2">Every 2 weeks</option>
+                      <option value="3">Every 3 weeks</option>
+                      <option value="4">Every 4 weeks</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="f-until">Until</label>
+                    <input id="f-until" type="date" required min={addDaysIso(day.date, 7)} value={f.endDate} onChange={set("endDate")} />
+                  </div>
                 </div>
               )}
               <div className="field">
                 <label htmlFor="f-obj">Lesson objective <span className="muted">(optional)</span></label>
                 <input id="f-obj" type="text" maxLength={300} value={f.objective} onChange={set("objective")} placeholder="e.g. Test a simple circuit" />
               </div>
+              {levels.length > 0 && (
+                <fieldset className="field curriculum-pick">
+                  <legend>Curriculum <span className="muted">(optional, up to 5)</span></legend>
+                  <div className="chips">
+                    {levels.map((l) => {
+                      const on = f.curriculumIds.includes(l.id);
+                      return (
+                        <label key={l.id} className={`chip-check${on ? " is-on" : ""}`} title={l.title}>
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            disabled={!on && picked.length >= 5}
+                            onChange={() => setF((x) => ({ ...x, curriculumIds: on ? x.curriculumIds.filter((y) => y !== l.id) : [...x.curriculumIds, l.id] }))}
+                          />
+                          <span><strong>{l.code}</strong> {l.title}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
               <details>
                 <summary style={{ cursor: "pointer", minHeight: 36, fontSize: 14 }}>More details</summary>
                 <div className="field" style={{ marginTop: 8 }}>
@@ -304,7 +431,7 @@ export function BookingSheet(props: {
             <div className="sheet-foot">
               <button type="button" className="btn" onClick={() => props.onClose(changed)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={step.s === "sending"}>
-                {step.s === "sending" ? "Booking…" : `Book ${resource.name.replace(" Lab", "")}, ${fmtDateShort(day.date).split(" ")[0]} ${f.double && nextFree ? `${block.code}–${nextFree.code}` : block.code}`}
+                {step.s === "sending" ? (f.repeat ? "Checking…" : "Booking…") : f.repeat ? "Check dates" : `Book ${resource.name.replace(" Lab", "")}, ${fmtDateShort(day.date).split(" ")[0]} ${block.code}`}
               </button>
             </div>
           </form>
@@ -313,7 +440,8 @@ export function BookingSheet(props: {
         {step.s === "done" && (
           <>
             <div className="sheet-body" aria-live="polite">
-              <div className="notice notice-ok">Confirmed. A confirmation email with a calendar invite is on its way.</div>
+              <svg className="tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" /><path d="M16 27l7 7 14-15" /></svg>
+              <div className="notice notice-ok">Confirmed. A Teams message and a calendar invite are on their way.</div>
               <div className="summary">
                 <dl>
                   <dt>What</dt>
@@ -388,11 +516,59 @@ export function BookingSheet(props: {
           </>
         )}
 
+        {step.s === "series" && (
+          <>
+            <div className="sheet-body" aria-live="polite">
+              {step.created ? (
+                <div className="notice notice-ok" role="status">
+                  Booked {step.lines.filter((l) => l.ok).length} of {step.lines.length} dates. Each has its own Teams message. Cancel the whole series from My bookings.
+                </div>
+              ) : (
+                <p className="small">
+                  {step.lines.filter((l) => l.ok).length} of {step.lines.length} dates are free. Dates that are not free are skipped; you can join their waitlist from the grid.
+                </p>
+              )}
+              <div className="table-wrap">
+              <table className="data">
+                <caption className="sr-only">Series dates</caption>
+                <thead>
+                  <tr><th scope="col">Date</th><th scope="col">Status</th></tr>
+                </thead>
+                <tbody>
+                  {step.lines.map((l) => (
+                    <tr key={l.date}>
+                      <td className="tnum">{fmtDateShort(l.date)}</td>
+                      <td>
+                        <span className={`tag ${l.ok ? "tag-ok" : "tag-bad"}`}>{l.ok ? (step.created ? "Booked" : "Free") : "Skipped"}</span>{" "}
+                        <span className="small muted">{l.ok ? (l.inchargeName ? `with ${l.inchargeName}` : "") : l.reason}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+              {error && <div className="notice notice-bad" role="alert">{error}</div>}
+            </div>
+            <div className="sheet-foot">
+              {step.created ? (
+                <button className="btn btn-primary" onClick={() => props.onClose(true)}>Done</button>
+              ) : (
+                <>
+                  <button className="btn" onClick={() => setStep({ s: "form" })}>Back</button>
+                  <button className="btn btn-primary" disabled={!step.lines.some((l) => l.ok)} onClick={() => series(false)}>
+                    Book {step.lines.filter((l) => l.ok).length} dates
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+
         {step.s === "waitlisted" && (
           <>
             <div className="sheet-body">
               <div className="notice notice-ok" role="status">
-                You are number {step.position} on the waitlist. If this slot frees up, you get an email straight away.
+                You are number {step.position} on the waitlist. If this slot frees up, you get a Teams message straight away.
               </div>
             </div>
             <div className="sheet-foot"><button className="btn btn-primary" onClick={() => props.onClose(true)}>Done</button></div>
@@ -407,4 +583,9 @@ function cellReason(c: CellView) {
   if (c.kind === "booked") return "Already booked";
   if (c.kind === "unavailable") return c.reason;
   return "";
+}
+
+function addDaysIso(date: string, n: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }

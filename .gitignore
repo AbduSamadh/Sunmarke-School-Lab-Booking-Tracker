@@ -7,3 +7,12 @@ node_modules
 test-results
 playwright-report
 coverage
+*.tsbuildinfo
+
+# Expo
+.expo/
+apps/mobile/ios/
+apps/mobile/android/
+
+# Netlify
+.netlify
