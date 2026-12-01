@@ -1,0 +1,11 @@
+# Netlify hosting for the shareable demo (public link, abd 1 Dec 2026).
+# Netlify builds the Next.js app in apps/web with its Next.js runtime.
+# The database is kept in Netlify Blobs (see packages/db/src/snapshot.ts).
+# SESSION_SECRET is set in the Netlify UI as a secret, never here.
+[build]
+  command = "pnpm --filter web build"
+  publish = "apps/web/.next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"

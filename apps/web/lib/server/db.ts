@@ -4,7 +4,12 @@ import { seed } from "./seed";
 
 const g = globalThis as unknown as { __slbDb?: Promise<Db> };
 
-/** One embedded Postgres (PGlite) per server process. Replace with a pg Pool adapter when hosting is chosen (D9). */
+/**
+ * One embedded Postgres (PGlite) per server process. On Netlify (DB_STORE=netlify-blobs,
+ * set at build time in next.config.mjs) the database runs in memory and a copy is kept
+ * in Netlify Blobs so bookings survive between requests and instances.
+ * Replace with a pg Pool adapter once real hosting is chosen (D9).
+ */
 export function getDb(): Promise<Db> {
   if (!g.__slbDb) g.__slbDb = init().catch((e) => {
       g.__slbDb = undefined;
@@ -14,6 +19,10 @@ export function getDb(): Promise<Db> {
 }
 
 async function init(): Promise<Db> {
+  if (process.env.DB_STORE === "netlify-blobs") {
+    const [{ openSnapshotDb }, { netlifyBlobsSnapshotStore }] = await Promise.all([import("@sunmarke/db/snapshot"), import("./netlify-store")]);
+    return openSnapshotDb(netlifyBlobsSnapshotStore(), { seed });
+  }
   const dir = process.env.DATA_DIR === "memory" ? undefined : (process.env.DATA_DIR ?? path.join(process.cwd(), ".data", "pglite"));
   const db = await openDb(dir);
   const seeded = await db.query("SELECT value FROM meta WHERE key = 'seeded'");

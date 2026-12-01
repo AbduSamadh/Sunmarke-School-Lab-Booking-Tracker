@@ -13,3 +13,6 @@ coverage
 .expo/
 apps/mobile/ios/
 apps/mobile/android/
+
+# Netlify
+.netlify
