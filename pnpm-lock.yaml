@@ -6,7 +6,11 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@netlify/plugin-nextjs':
+        specifier: 5.16.10
+        version: 5.16.10
 
   apps/demo:
     dependencies:
@@ -1090,6 +1094,10 @@ packages:
   '@netlify/otel@6.0.6':
     resolution: {integrity: sha512-KpiJ8c4V4GvgpQH5E1axg43kYdIN9saToLbzvgrDzPun4XMGwz/tLfoIkwJ4jwrVmbPj35+8+dj3gkggQAtjtg==}
     engines: {node: ^18.14.0 || >=20.6.1}
+
+  '@netlify/plugin-nextjs@5.16.10':
+    resolution: {integrity: sha512-PdOeYbnDjzI3k7sotYf2vkYQpqvvZEWUyCkIIuozrzsn8e+f/+uu0zQXmXb00viZ0bsw2TmCVTpP6k3Cqt+xtQ==}
+    engines: {node: '>=18.0.0'}
 
   '@netlify/runtime-utils@2.3.0':
     resolution: {integrity: sha512-cW8weDvsKV7zfia2m5EcBy6KILGoPD+eYZ3qWNGnIo05DGF28goPES0xKSDkNYgAF/2rRSIhie2qcBhbGVgSRg==}
@@ -4535,6 +4543,8 @@ snapshots:
       '@opentelemetry/sdk-trace-node': 2.9.0(@opentelemetry/api@1.9.1)
     transitivePeerDependencies:
       - supports-color
+
+  '@netlify/plugin-nextjs@5.16.10': {}
 
   '@netlify/runtime-utils@2.3.0': {}
 

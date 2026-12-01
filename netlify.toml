@@ -9,3 +9,7 @@
 [build.environment]
   NODE_VERSION = "22"
   NEXT_TELEMETRY_DISABLED = "1"
+
+# The app lives in apps/web, so Netlify can't detect Next.js on its own: load the runtime explicitly.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
